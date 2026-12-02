@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# uv
+.python-version
+pyproject.toml
+uv.lock
+src/
+
+# personal notebook
+kevyn.ipynb

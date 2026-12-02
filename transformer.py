@@ -4,15 +4,134 @@ from torch import nn
 import torch.nn.functional as F
 import random
 import optuna
+    
 
-# load all data
-(x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
-(x_train_synth, y_train_synth), (x_val_synth, y_val_synth), (i2w_synth, w2i_synth), numcls_synth = load_imdb_synth()
-(x_train_xor, y_train_xor), (x_val_xor, y_val_xor), (i2w_xor, w2i_xor), numcls_xor = load_xor()
+class NeuralNetwork(nn.Module):
+    def __init__(self, vocabulary_size, num_cls, embedding_size=300, pool='mean'):
+        super().__init__()
+        self.pool = pool
+        self.embedding = nn.Embedding(vocabulary_size, embedding_size)
+        self.out = nn.Linear(embedding_size, num_cls)
 
-#print(w2i_imdb['.pad'])
+    def forward(self, x):
+        
+        x = self.embedding(x)
+        
+        if self.pool == 'mean':
+            x = x.mean(dim=1)
+        elif self.pool =='select':
+            x = x[:,0,:]
+        elif self.pool == 'max':
+            x = x.max(dim=1)[0]
 
-# padding function
+        logits = self.out(x)
+
+        return logits
+
+class SelfAttention(nn.Module):
+    def __init__(
+            self, 
+            vocabulary_size, 
+            num_cls, 
+            embedding_size=300, 
+            pool='max',
+            scaled=False, 
+            layers=False,
+            multi=False,
+            heads=6,
+    ):
+        super().__init__()
+        self.embedding = nn.Embedding(vocabulary_size, embedding_size)
+        self.scaled = scaled  # Q6.1
+        self.pool = pool
+        
+        # Q6.2: passing input embeddings through 3 different linear layers (K, Q, V)
+        self.layers = layers
+        if layers:
+            self.k = nn.Linear(embedding_size, embedding_size)
+            self.q = nn.Linear(embedding_size, embedding_size)
+            self.v = nn.Linear(embedding_size, embedding_size)
+
+        # Q6.3: Multi-head self-attention
+        self.multi = multi
+        if multi:
+            self.heads = heads
+            self.final_lin = nn.Linear(embedding_size, embedding_size)
+        
+        self.out = nn.Linear(embedding_size, num_cls)
+
+    def forward(self, x):
+        # Input tensor x; size (batch, time)
+        batch_size = x.shape[0]
+        maximum_length = 256
+        x = x[:, :maximum_length]  # trim to maximum length
+
+        # Embedding vector; size (batch, time, emb)
+        x = self.embedding(x) 
+        batch_size, time, emb = x.shape[0], x.shape[1], x.shape[2]
+
+        if self.layers:
+            keys = self.k(x)
+            queries = self.q(x)
+            values = self.v(x)
+
+            if self.multi:
+                hemb = emb // self.heads  # embedding size per head
+
+                # Reshape the keys, queries, and values
+                keys = keys.reshape((batch_size, time, hemb, self.heads))
+                queries = queries.reshape((batch_size, time, hemb, self.heads))
+                values = values.reshape((batch_size, time, hemb, self.heads))
+
+                # Reorder them to (batch_size, heads, time, hemb)
+                keys = keys.movedim(source=3, destination=1)
+                queries = queries.movedim(source=3, destination=1)
+                values = values.movedim(source=3, destination=1)
+            
+            # Transpose the queries, swapping the 2 rightmost dims and 
+            # compute the attention scores; size (batch, time, time)
+            # if multi: size (batch, heads, time, time)
+            weights = torch.matmul(keys, queries.transpose(-2, -1))
+
+            # Q6.1: Scale the attention scores by dk; size (batch, time, time)
+            # if multi: size (batch, heads, time, time)
+            if self.scaled: weights = weights / (emb ** 0.5)
+
+            # Softmax; size (batch, time, time) or (batch, heads, time, time) if multi
+            weights = F.softmax(weights, dim=-1)
+        
+            # Weighted sum with the values: size (batch, time, emb)
+            # (batch, heads, time, hemb) if multi
+            x = torch.matmul(weights, values)
+
+            if self.multi:
+                x = x.movedim(source=1, destination=2)  # reorder to (batch, time, heads, hemb)
+                x = x.reshape((batch_size, time, emb))  # concatenate individual head outputs
+                x = self.final_lin(x)  # size (batch, time, emb)
+        else:
+            # Weights w': dot product; size (batch, time, time)
+            weights = torch.bmm(x, x.transpose(1, 2))
+
+            # Q6.1: Scale the dot product w'; size (batch, time, time)
+            if self.scaled: weights = weights / (emb ** 0.5)
+            
+            # Softmax; size (batch, time, time)
+            weights = F.softmax(weights, dim=2)
+        
+            # Weighted sum
+            x = torch.bmm(weights, x)                
+
+        if self.pool == 'mean':
+            x = x.mean(dim=1)
+        elif self.pool =='select':
+            x = x[:,0,:]
+        elif self.pool == 'max':
+            x = x.max(dim=1)[0]          
+        logits = self.out(x)
+
+        return logits
+
+
 def padding(lists, pad_index):
     # maximum length of data
     max_len = max(len(seq) for seq in lists)
@@ -27,7 +146,6 @@ def padding(lists, pad_index):
 
     return batch
 
-# creating batches
 def create_batches(x, y, batch_size, pad_index):
     batches = []
     indices = list(range(len(x)))
@@ -41,60 +159,6 @@ def create_batches(x, y, batch_size, pad_index):
     
     return batches
     
-#print(len(i2w_imdb)) 
-
-class NeuralNetwork(nn.Module):
-    def __init__(self, vocabulary_size, num_cls, embedding_size=300, pool='mean'):
-        super().__init__()
-        self.pool = pool
-        self.embedding = nn.Embedding(vocabulary_size, embedding_size)
-        self.out = nn.Linear(embedding_size, num_cls)
-
-    def forward(self, x):
-        x = self.embedding(x)
-
-        if self.pool == 'mean':
-            x = x.mean(dim=1)
-        elif self.pool =='select':
-            x = x[:,0,:]
-        elif self.pool == 'max':
-            x = x.max(dim=1)[0]
-
-        logits = self.out(x)
-
-        return logits
-
-class SelfAttention(nn.Module):
-    def __init__(self, vocabulary_size, num_cls, embedding_size=300, pool='max'):
-        super().__init__()
-        self.pool = pool
-        self.embedding = nn.Embedding(vocabulary_size, embedding_size)
-        self.out = nn.Linear(embedding_size, num_cls)
-
-    def forward(self, x):
-        # maximum length
-        x = x[:, :256]
-        x = self.embedding(x)                      
-
-        # dot product
-        weights = torch.bmm(x, x.transpose(1, 2))   
-        # print(weights.shape) 
-        # softmax
-        weights = F.softmax(weights, dim=2)         
-        # weihgted sum
-        x = torch.bmm(weights, x)                   
-
-        if self.pool == 'mean':
-            x = x.mean(dim=1)
-        elif self.pool =='select':
-            x = x[:,0,:]
-        elif self.pool == 'max':
-            x = x.max(dim=1)[0]          
-        logits = self.out(x)
-
-        return logits
-    
-# training the model
 def train(model, x_train, y_train, x_val, y_val, pad_index, epochs, learning_rate, batch_size):
     optimizer = torch.optim.Adam(model.parameters(), learning_rate)
     history = []
@@ -130,110 +194,197 @@ def train(model, x_train, y_train, x_val, y_val, pad_index, epochs, learning_rat
 
     return history
 
-# run the experiments
-
-# parameters
-pool = 'select'
-epochs = 30
-learning_rate = 1e-3
-batch_size = 64
-
-# # imdb question 1-3
-# model_imdb = NeuralNetwork(len(i2w_imdb), numcls_imdb, embedding_size=300, pool=pool)
-# history_imdb = train(model_imdb, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], epochs, learning_rate, batch_size)
-# print("history_imdb: ", history_imdb)
-
-# # imdb synth question 1-3
-# model_synth = NeuralNetwork(len(i2w_synth), numcls_synth, embedding_size=300, pool=pool)
-# history_synth = train(model_synth, x_train_synth, y_train_synth, x_val_synth, y_val_synth, w2i_synth['.pad'], epochs, learning_rate, batch_size)
-# print("history imdb synth: ", history_synth)
-
-# # xor question 1-3
-# model_xor = NeuralNetwork(len(i2w_xor), numcls_xor, embedding_size=300, pool=pool)
-# history_xor = train(model_xor, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], epochs, learning_rate, batch_size)
-# print("history xor: ", history_xor)
-
-# # imdb question 5 --> imdb data with max pooling, don't spend a lot time tuning it
-# model_imdb = SelfAttention(len(i2w_imdb), numcls_imdb, embedding_size=300, pool='max')
-# history_imdb = train(model_imdb, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], epochs, learning_rate, batch_size)
-# print("history imdb: ", history_imdb)
-
-# imd synth question 5 --> synth data with select pooling, using optuna to optimize hyperparameters
-def objectiveSynth(trial):
+def objectiveSynth(trial, question=5, epochs=30):
+    """Synth data with select pooling, using optuna to optimize hyperparameters"""
     # hyperparameters to tune
     lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
     batch_size = trial.suggest_categorical('batch_size', [8, 16, 32, 64])
 
-    model = SelfAttention(len(i2w_synth), numcls_synth, embedding_size=300, pool='select')
+    if question == 7:
+        scaled, layers, multi = True, True, True
+    else:
+        scaled, layers, multi = False, False, False
 
-    history = train(model, x_train_synth, y_train_synth, x_val_synth, y_val_synth, w2i_synth['.pad'], epochs=30, learning_rate=lr, batch_size=batch_size)
+    model = SelfAttention(len(i2w_synth), numcls_synth, embedding_size=300, pool='select',
+                          scaled=scaled, layers=layers, multi=multi)
+
+    history = train(model, x_train_synth, y_train_synth, x_val_synth, y_val_synth, w2i_synth['.pad'], 
+                    epochs=epochs, learning_rate=lr, batch_size=batch_size)
     print("trial: ", trial.number, ", lr: ", lr, ", batch size: ", batch_size, ", best val acc: ", max(history))
     return max(history)
 
-# study = optuna.create_study(direction='maximize')
-# study.optimize(objectiveSynth, n_trials=20, timeout=3600)
-
-# print("best val acc:", study.best_value)
-# print("best params:", study.best_params)
-
-# question 5 XOR --> select pooling, using optuna to optimize hyperparameters
-def objectiveXor(trial):
+def objectiveXor(trial, question=5, epochs=30):
+    """XOR select pooling, using optuna to optimize hyperparameters"""
     lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
     batch_size = trial.suggest_categorical('batch_size', [8, 16, 32, 64])
 
-    model = SelfAttention(len(i2w_xor), numcls_xor, embedding_size=300, pool='select')
+    if question == 7:
+        scaled, layers, multi = True, True, True
+    else:
+        scaled, layers, multi = False, False, False
 
-    history = train(model, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], epochs=30, learning_rate=lr, batch_size=batch_size)
+    model = SelfAttention(len(i2w_xor), numcls_xor, embedding_size=300, pool='select',
+                          scaled=scaled, layers=layers, multi=multi)
+
+    history = train(model, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], 
+                    epochs=epochs, learning_rate=lr, batch_size=batch_size)
     print("trial: ", trial.number, ", lr: ", lr, ", batch size: ", batch_size, ", score: ", max(history))
     return max(history)
 
-# study = optuna.create_study(direction='maximize')
-# study.optimize(objectiveXor, n_trials=20, timeout=3600)
+def objectiveIMDB(trial, question=5, epochs=30):
+    """IMDB max pooling, using optuna to optimize hyperparameters"""
+    lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
+    batch_size = trial.suggest_categorical('batch_size', [8, 16, 32, 64])
 
-# print("best val acc:", study.best_value)
-# print("best params:", study.best_params)
+    if question == 7:
+        scaled, layers, multi = True, True, True
+    else:
+        scaled, layers, multi = False, False, False
 
-# question 5
-# best hyperparameter configurations from the optuna search
-# (learning rate, batch size)
-# configs = [
-#     (0.008614, 16),
-#     (0.007430, 8),
-#     (0.009969, 16),
-#     (0.003224, 16),
-# ]
-# epochs_final = 100
+    model = SelfAttention(len(i2w_imdb), numcls_imdb, embedding_size=300, pool='max',
+                          scaled=scaled, layers=layers, multi=multi)
 
-# for learning_rate, batch_size in configs:
-#     print("lr: ", learning_rate, ", batch size: ", batch_size)
-#     model = SelfAttention(len(i2w_synth), numcls_synth, embedding_size=300, pool='select')
+    history = train(model, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], 
+                    epochs=epochs, learning_rate=lr, batch_size=batch_size)
+    print("trial: ", trial.number, ", lr: ", lr, ", batch size: ", batch_size, ", score: ", max(history))
+    return max(history)
 
-#     train(model, x_train_synth, y_train_synth, x_val_synth, y_val_synth, w2i_synth['.pad'], epochs_final, learning_rate, batch_size)
+def synth_experiments(epochs_final=100, question=5, pool='select'):
+    """Experiments with best hyperparameter configurations from the optuna search"""
+    print(f'Synth experiments for question {question}')
+    scaled, layers, multi = False, False, False
+    if question == 3:
+        configs = [  # (learning rate, batch size)
+            (1e-3, 64)
+        ]
+    elif question == 5:
+        configs = [  # (learning rate, batch size)
+            (0.008614, 16),
+            (0.007430, 8),
+            (0.009969, 16),
+            (0.003224, 16),
+        ]
+    else:
+        scaled, layers, multi = True, True, True
+        configs = [  # (learning rate, batch size)
+            (0.0004351, 64)
+        ]
 
-# question 5, XOR
-# (learning rate, batch size)
-configs_xor = [
-    (0.007079, 8), 
-    (0.002973, 64),   
-    (0.001702, 16),    
-    (0.005446, 32),   
-    (0.006270, 32),   
-    (0.001639, 8),   
-    (0.007029, 64), 
-    (0.002053, 32),    
-    (0.003471, 64),  
-    (0.006184, 16),   
-]
-epochs_final = 100
+    for learning_rate, batch_size in configs:
+        print("lr: ", learning_rate, ", batch size: ", batch_size)
 
-for learning_rate, batch_size in configs_xor:
+        if question == 3:
+            model = NeuralNetwork(len(i2w_synth), numcls_synth, embedding_size=300, pool=pool)
+        else:
+            model = SelfAttention(len(i2w_synth), numcls_synth, embedding_size=300, pool=pool,
+                                  scaled=scaled, layers=layers, multi=multi)
+        
+        history = train(model, x_train_synth, y_train_synth, x_val_synth, y_val_synth, w2i_synth['.pad'], 
+                        epochs_final, learning_rate, batch_size)
+        
+        best_acc = max(history)
+        best_epoch = history.index(best_acc) + 1   # first epoch with the highest accuracy
+        print("lr: ", learning_rate, ", batch size: ", batch_size, ", best epoch: ", best_epoch, ", best val acc: ", best_acc, ", final epoch val acc: ", history[-1])
+
+
+def xor_experiments(epochs_final=100, question=5, pool='select'):
+    print(f'XOR experiments for question {question}')
+    scaled, layers, multi = False, False, False
+    if question == 3:
+        configs = [  # (learning rate, batch size)
+            (1e-3, 64)
+        ]
+    elif question == 5:
+        configs = [  # (learning rate, batch size)
+            (0.007079, 8), 
+            (0.002973, 64),   
+            (0.001702, 16),    
+            (0.005446, 32),   
+            (0.006270, 32),   
+            (0.001639, 8),   
+            (0.007029, 64), 
+            (0.002053, 32),    
+            (0.003471, 64),  
+            (0.006184, 16),  
+        ]
+    else:
+        scaled, layers, multi = True, True, True
+        configs = [  # (learning rate, batch size)
+            (0.0004979, 32)
+        ]
+
+    for learning_rate, batch_size in configs:
+        print("lr: ", learning_rate, ", batch size: ", batch_size)
+
+        if question == 3:
+            model = NeuralNetwork(len(i2w_xor), numcls_xor, embedding_size=300, pool=pool)
+        else:
+            model = SelfAttention(len(i2w_xor), numcls_xor, embedding_size=300, pool=pool,
+                                scaled=scaled, layers=layers, multi=multi)
+        
+        history = train(model, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], 
+                        epochs_final, learning_rate, batch_size)
+        
+        best_acc = max(history)
+        best_epoch = history.index(best_acc) + 1   # first epoch with the highest accuracy
+        print("lr: ", learning_rate, ", batch size: ", batch_size, ", best epoch: ", best_epoch, ", best val acc: ", best_acc, ", final epoch val acc: ", history[-1])
+    
+def imdb_experiments(epochs_final=30, question=5, learning_rate=1e-3, batch_size=64, pool='max'):
+    print(f'IMDB experiments for question {question}')
     print("lr: ", learning_rate, ", batch size: ", batch_size)
-    model = SelfAttention(len(i2w_xor), numcls_xor, embedding_size=300, pool='select')
+    if question == 3:
+        model = NeuralNetwork(len(i2w_imdb), numcls_imdb, embedding_size=300, pool=pool)
+    else:
+        if question == 7:
+            scaled, layers, multi = True, True, True
+        else:
+            scaled, layers, multi = False, False, False
 
-    history = train(model, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], epochs_final, learning_rate, batch_size)
-
+        model = SelfAttention(len(i2w_imdb), numcls_imdb, embedding_size=300, pool=pool,
+                            scaled=scaled, layers=layers, multi=multi)
+    
+    history = train(model, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], 
+                    epochs_final, learning_rate, batch_size)
+    
     best_acc = max(history)
     best_epoch = history.index(best_acc) + 1   # first epoch with the highest accuracy
-
     print("lr: ", learning_rate, ", batch size: ", batch_size, ", best epoch: ", best_epoch, ", best val acc: ", best_acc, ", final epoch val acc: ", history[-1])
-    
+
+def optuna_search(question=5, epochs=30, data='synth', n_trials=20, timeout=3600):
+    print(f'Optuna search for question {question} and data {data}')
+    study = optuna.create_study(direction='maximize')
+    if data == 'synth':
+        study.optimize(lambda trial: objectiveSynth(trial, question=question, epochs=epochs), n_trials=n_trials, timeout=timeout)
+    elif data == 'xor':
+        study.optimize(lambda trial: objectiveXor(trial, question=question, epochs=epochs), n_trials=n_trials, timeout=timeout)
+    elif data == 'imdb':
+        study.optimize(lambda trial: objectiveIMDB(trial, question=question, epochs=epochs), n_trials=n_trials, timeout=timeout)
+    print("best val acc:", study.best_value)
+    print("best params:", study.best_params)
+
+
+if __name__ == '__main__':
+    # Load all data
+    (x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
+    (x_train_synth, y_train_synth), (x_val_synth, y_val_synth), (i2w_synth, w2i_synth), numcls_synth = load_imdb_synth()
+    (x_train_xor, y_train_xor), (x_val_xor, y_val_xor), (i2w_xor, w2i_xor), numcls_xor = load_xor()
+
+    # Question 1-3: Neural Network experiments
+    #imdb_experiments(epochs_final=30, question=3, learning_rate=1e-3, batch_size=64, pool='select')
+    #xor_experiments(epochs_final=30, question=3, pool='select')
+    #synth_experiments(epochs_final=30, question=3, pool='select')
+
+    # Question 5: Simple self-attention experiments
+    #optuna_search(question=5, epochs=30, data='synth', n_trials=20)
+    #optuna_search(question=5, epochs=30, data='xor', n_trials=20)
+    #imdb_experiments(epochs_final=30, question=5, learning_rate=1e-3, batch_size=64, pool='max')
+    #synth_experiments(epochs_final=100, question=5)
+    #xor_experiments(epochs_final=100, question=5)
+
+    # Question 7: Full multi-head self-attention experiments
+    #optuna_search(question=7, epochs=2, data='synth', n_trials=5)
+    #optuna_search(question=7, epochs=2, data='xor', n_trials=5)
+    optuna_search(question=7, epochs=10, data='imdb', n_trials=10, timeout=2*3600)
+    #imdb_experiments(epochs_final=30, question=7, learning_rate=1.382e-3, batch_size=64, pool='max')
+    #synth_experiments(epochs_final=2, question=7)
+    #xor_experiments(epochs_final=2, question=7)
