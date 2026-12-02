@@ -14,9 +14,8 @@ class NeuralNetwork(nn.Module):
         self.out = nn.Linear(embedding_size, num_cls)
 
     def forward(self, x):
-        
         x = self.embedding(x)
-        
+
         if self.pool == 'mean':
             x = x.mean(dim=1)
         elif self.pool =='select':
@@ -142,6 +141,130 @@ class SelfAttention(nn.Module):
 
         return logits
 
+class MultiHeadSelfAttention(nn.Module):
+    def __init__(
+            self,
+            embedding_size=300,
+            heads=6,
+    ):
+        super().__init__()
+        self.k = nn.Linear(embedding_size, embedding_size)
+        self.q = nn.Linear(embedding_size, embedding_size)
+        self.v = nn.Linear(embedding_size, embedding_size)
+        self.final_lin = nn.Linear(embedding_size, embedding_size)
+        self.heads = heads
+
+    def forward(self, x):
+        batch_size, time, emb = x.shape[0], x.shape[1], x.shape[2]
+
+        keys = self.k(x)
+        queries = self.q(x)
+        values = self.v(x)
+        hemb = emb // self.heads  # embedding size per head
+
+        # Reshape the keys, queries, and values
+        keys = keys.reshape((batch_size, time, hemb, self.heads))
+        queries = queries.reshape((batch_size, time, hemb, self.heads))
+        values = values.reshape((batch_size, time, hemb, self.heads))
+
+        # Reorder them to (batch_size, heads, time, hemb)
+        keys = keys.movedim(source=3, destination=1)
+        queries = queries.movedim(source=3, destination=1)
+        values = values.movedim(source=3, destination=1)
+        
+        # Transpose the queries, swapping the 2 rightmost dims and 
+        # compute the attention scores; size (batch, time, time)
+        # if multi: size (batch, heads, time, time)
+        weights = torch.matmul(keys, queries.transpose(-2, -1))
+
+        # Q6.1: Scale the attention scores by dk; size (batch, time, time)
+        # if multi: size (batch, heads, time, time)
+        weights = weights / (emb ** 0.5)
+
+        # Softmax; size (batch, time, time) or (batch, heads, time, time) if multi
+        weights = F.softmax(weights, dim=-1)
+    
+        # Weighted sum with the values: size (batch, time, emb)
+        # (batch, heads, time, hemb) if multi
+        x = torch.matmul(weights, values)
+
+        x = x.movedim(source=1, destination=2)  # reorder to (batch, time, heads, hemb)
+        x = x.reshape((batch_size, time, emb))  # concatenate individual head outputs
+        x = self.final_lin(x)  # size (batch, time, emb)
+
+        return x
+
+class Block(nn.Module):
+    def __init__(
+            self,
+            embedding_size,
+            heads,
+            p_dropout=0.1,
+    ):
+        super().__init__()
+        self.layernorm1 = nn.LayerNorm(embedding_size)
+        self.attention = MultiHeadSelfAttention(embedding_size, heads)
+        self.dropout = nn.Dropout(p=p_dropout)
+        self.layernorm2 = nn.LayerNorm(embedding_size)
+        self.linear1 = nn.Linear(embedding_size, 4 * embedding_size)
+        self.linear2 = nn.Linear(4 * embedding_size, embedding_size)
+    
+    def forward(self, x):
+        y = self.layernorm1(x)
+        y = self.attention(y)
+        y = self.dropout(y)
+        x = x + y  # residual connection
+
+        y = self.layernorm2(x)
+
+        # feed-forward block
+        y = self.linear1(y)
+        y = F.relu(y)
+        y = self.linear2(y)
+
+        y = self.dropout(y)
+        return x + y  # residual connection
+
+class Transformer(nn.Module):
+    def __init__(
+            self, 
+            vocabulary_size, 
+            num_cls, 
+            embedding_size=300,
+            heads=6,
+            seq_length=256,
+            p_dropout=0.1,
+    ):
+        super().__init__()
+        self.seq_length = seq_length
+        self.embedding = nn.Embedding(vocabulary_size, embedding_size)
+        self.pos_embedding = nn.Embedding(seq_length, embedding_size)
+        self.block1 = Block(embedding_size, heads, p_dropout)
+        self.block2 = Block(embedding_size, heads, p_dropout)
+        self.block3 = Block(embedding_size, heads, p_dropout)
+        self.out = nn.Linear(embedding_size, num_cls)
+
+    def forward(self, x):
+        # Input tensor x; size (batch, time)
+        x = x[:, :self.seq_length]  # trim to maximum length
+
+        # Embedding vector; size (batch, time, emb)
+        x = self.embedding(x) 
+        time, device = x.shape[1], x.device
+        
+        # Q8: Add position embeddings to the input embeddings
+        pos_embeddings = self.pos_embedding(torch.arange(time, device=device))
+        x = x + pos_embeddings
+
+        # Transformer blocks
+        x = self.block1(x)
+        x = self.block2(x)
+        x = self.block3(x)     
+
+        x = x[:,0,:]  # select pool      
+        logits = self.out(x)
+        return logits
+
 
 def padding(lists, pad_index):
     # maximum length of data
@@ -252,14 +375,18 @@ def objectiveIMDB(trial, question=5, epochs=30):
     """IMDB max pooling, using optuna to optimize hyperparameters"""
     lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
     batch_size = trial.suggest_categorical('batch_size', [8, 16, 32, 64])
-
-    if question == 7:
-        scaled, layers, multi = True, True, True
+    if question == 9:
+        p_dropout = trial.suggest_float('p_dropout', 0.05, 0.2)
+        model = Transformer(len(i2w_imdb), numcls_imdb,
+                            embedding_size=300, heads=6,
+                            seq_length=256, p_dropout=p_dropout).to(device)
     else:
         scaled, layers, multi = False, False, False
-
-    model = SelfAttention(len(i2w_imdb), numcls_imdb, embedding_size=300, pool='max',
-                          scaled=scaled, layers=layers, multi=multi).to(device)
+        if question == 7:
+            scaled, layers, multi = True, True, True
+        
+        model = SelfAttention(len(i2w_imdb), numcls_imdb, embedding_size=300, pool='max',
+                            scaled=scaled, layers=layers, multi=multi).to(device)
 
     history = train(model, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], 
                     epochs=epochs, learning_rate=lr, batch_size=batch_size)
@@ -362,17 +489,23 @@ def xor_experiments(epochs_final=100, question=5, pool='select'):
               ", best epoch: ", best_epoch, ", best val acc: ", 
               best_acc, ", final epoch val acc: ", history[-1])
     
-def imdb_experiments(epochs_final=30, question=5, learning_rate=1e-3, batch_size=64, pool='max'):
+def imdb_experiments(
+        epochs_final=30, question=5, learning_rate=1e-3, 
+        batch_size=64, pool='max', p_dropout=0.1
+):
     print(f'IMDB experiments for question {question}')
     print("lr: ", learning_rate, ", batch size: ", batch_size)
+    scaled, layers, multi = False, False, False
     if question == 3:
         model = NeuralNetwork(len(i2w_imdb), numcls_imdb, 
                               embedding_size=300, pool=pool).to(device)
+    elif question == 9:
+        model = Transformer(len(i2w_imdb), numcls_imdb,
+                            embedding_size=300, heads=6,
+                            seq_length=256, p_dropout=p_dropout).to(device)
     else:
         if question == 7:
             scaled, layers, multi = True, True, True
-        else:
-            scaled, layers, multi = False, False, False
 
         model = SelfAttention(len(i2w_imdb), numcls_imdb, 
                               embedding_size=300, pool=pool,
@@ -407,7 +540,7 @@ if __name__ == '__main__':
     )
 
     # Load all data
-    #(x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
+    (x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
     #(x_train_synth, y_train_synth), (x_val_synth, y_val_synth), (i2w_synth, w2i_synth), numcls_synth = load_imdb_synth()
     #(x_train_xor, y_train_xor), (x_val_xor, y_val_xor), (i2w_xor, w2i_xor), numcls_xor = load_xor()
 
@@ -434,3 +567,9 @@ if __name__ == '__main__':
     # Question 8: Simple self-attention with position embeddings
     #optuna_search(question=8, epochs=2, data='xor', n_trials=20)
     #xor_experiments(epochs_final=2, question=8)
+
+    # Question 9: Transformer model with 3 blocks (layer normalization, 
+    # feed-forward block [ReLU in between 2 linear layers], 
+    # residual connections, and dropout), followed by a select pool
+    #optuna_search(question=9, epochs=2, data='imdb', n_trials=20, timeout=3600)
+    imdb_experiments(epochs_final=30, question=9, learning_rate=1.663e-3, batch_size=64, p_dropout=0.1296)
