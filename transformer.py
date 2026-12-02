@@ -39,9 +39,18 @@ class SelfAttention(nn.Module):
             layers=False,
             multi=False,
             heads=6,
+            pos_emb=False,
+            seq_length=256,
     ):
         super().__init__()
+        self.seq_length = seq_length
         self.embedding = nn.Embedding(vocabulary_size, embedding_size)
+
+        # Q8: Add position embeddings to input embeddings
+        self.pos_emb = pos_emb
+        if pos_emb:
+            self.pos_embedding = nn.Embedding(seq_length, embedding_size)
+
         self.scaled = scaled  # Q6.1
         self.pool = pool
         
@@ -62,13 +71,15 @@ class SelfAttention(nn.Module):
 
     def forward(self, x):
         # Input tensor x; size (batch, time)
-        batch_size = x.shape[0]
-        maximum_length = 256
-        x = x[:, :maximum_length]  # trim to maximum length
+        x = x[:, :self.seq_length]  # trim to maximum length
 
         # Embedding vector; size (batch, time, emb)
         x = self.embedding(x) 
-        batch_size, time, emb = x.shape[0], x.shape[1], x.shape[2]
+        batch_size, time, emb, device = x.shape[0], x.shape[1], x.shape[2], x.device
+        
+        if self.pos_emb:  # Q8: Add position embeddings to the input embeddings
+            pos_embeddings = self.pos_embedding(torch.arange(time, device=device))
+            x = x + pos_embeddings
 
         if self.layers:
             keys = self.k(x)
@@ -219,16 +230,18 @@ def objectiveSynth(trial, question=5, epochs=30):
 
 def objectiveXor(trial, question=5, epochs=30):
     """XOR select pooling, using optuna to optimize hyperparameters"""
+    seq_length = 2
     lr = trial.suggest_float('lr', 1e-4, 1e-2, log=True)
     batch_size = trial.suggest_categorical('batch_size', [8, 16, 32, 64])
-
+    scaled, layers, multi, pos_emb = False, False, False, False
     if question == 7:
         scaled, layers, multi = True, True, True
-    else:
-        scaled, layers, multi = False, False, False
+    elif question == 8:
+        pos_emb = True
 
-    model = SelfAttention(len(i2w_xor), numcls_xor, embedding_size=300, pool='select',
-                          scaled=scaled, layers=layers, multi=multi).to(device)
+    model = SelfAttention(len(i2w_xor), numcls_xor, embedding_size=300, 
+                          pool='select', scaled=scaled, layers=layers, 
+                          multi=multi, pos_emb=pos_emb, seq_length=seq_length).to(device)
 
     history = train(model, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], 
                     epochs=epochs, learning_rate=lr, batch_size=batch_size)
@@ -296,7 +309,7 @@ def synth_experiments(epochs_final=100, question=5, pool='select'):
 
 def xor_experiments(epochs_final=100, question=5, pool='select'):
     print(f'XOR experiments for question {question}')
-    scaled, layers, multi = False, False, False
+    scaled, layers, multi, pos_emb = False, False, False, False
     if question == 3:
         configs = [  # (learning rate, batch size)
             (1e-3, 64)
@@ -314,7 +327,15 @@ def xor_experiments(epochs_final=100, question=5, pool='select'):
             (0.003471, 64),  
             (0.006184, 16),  
         ]
-    else:
+    elif question == 8:
+        pos_emb = True
+        configs = [  # (learning rate, batch size)
+            (4.312e-3, 8),
+            (7.869e-3, 8),
+            (9.028e-3, 8),
+            (3.193e-3, 8),
+        ]
+    elif question == 7:
         scaled, layers, multi = True, True, True
         configs = [  # (learning rate, batch size)
             (0.0004979, 32)
@@ -330,14 +351,16 @@ def xor_experiments(epochs_final=100, question=5, pool='select'):
             model = SelfAttention(len(i2w_xor), numcls_xor, 
                                   embedding_size=300, pool=pool,
                                   scaled=scaled, layers=layers, 
-                                  multi=multi).to(device)
+                                  multi=multi, pos_emb=pos_emb).to(device)
         
         history = train(model, x_train_xor, y_train_xor, x_val_xor, y_val_xor, w2i_xor['.pad'], 
                         epochs_final, learning_rate, batch_size)
         
         best_acc = max(history)
         best_epoch = history.index(best_acc) + 1   # first epoch with the highest accuracy
-        print("lr: ", learning_rate, ", batch size: ", batch_size, ", best epoch: ", best_epoch, ", best val acc: ", best_acc, ", final epoch val acc: ", history[-1])
+        print("lr: ", learning_rate, ", batch size: ", batch_size, 
+              ", best epoch: ", best_epoch, ", best val acc: ", 
+              best_acc, ", final epoch val acc: ", history[-1])
     
 def imdb_experiments(epochs_final=30, question=5, learning_rate=1e-3, batch_size=64, pool='max'):
     print(f'IMDB experiments for question {question}')
@@ -384,9 +407,9 @@ if __name__ == '__main__':
     )
 
     # Load all data
-    (x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
-    (x_train_synth, y_train_synth), (x_val_synth, y_val_synth), (i2w_synth, w2i_synth), numcls_synth = load_imdb_synth()
-    (x_train_xor, y_train_xor), (x_val_xor, y_val_xor), (i2w_xor, w2i_xor), numcls_xor = load_xor()
+    #(x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
+    #(x_train_synth, y_train_synth), (x_val_synth, y_val_synth), (i2w_synth, w2i_synth), numcls_synth = load_imdb_synth()
+    #(x_train_xor, y_train_xor), (x_val_xor, y_val_xor), (i2w_xor, w2i_xor), numcls_xor = load_xor()
 
     # Question 1-3: Neural Network experiments
     #imdb_experiments(epochs_final=30, question=3, learning_rate=1e-3, batch_size=64, pool='select')
@@ -407,3 +430,7 @@ if __name__ == '__main__':
     #imdb_experiments(epochs_final=30, question=7, learning_rate=1e-3, batch_size=64, pool='max')
     #synth_experiments(epochs_final=2, question=7)
     #xor_experiments(epochs_final=2, question=7)
+
+    # Question 8: Simple self-attention with position embeddings
+    #optuna_search(question=8, epochs=2, data='xor', n_trials=20)
+    #xor_experiments(epochs_final=2, question=8)
