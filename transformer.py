@@ -489,20 +489,22 @@ def xor_experiments(epochs_final=100, question=5, pool='select'):
               ", best epoch: ", best_epoch, ", best val acc: ", 
               best_acc, ", final epoch val acc: ", history[-1])
     
-def imdb_experiments(
-        epochs_final=30, question=5, learning_rate=1e-3, 
-        batch_size=64, pool='max', p_dropout=0.1
-):
+def imdb_experiments(epochs_final=30, question=5, pool='max'):
     print(f'IMDB experiments for question {question}')
-    print("lr: ", learning_rate, ", batch size: ", batch_size)
     scaled, layers, multi = False, False, False
+    configs = [(1e-3, 64, 0.1)]  # learning_rate, batch_size, p_dropout
     if question == 3:
         model = NeuralNetwork(len(i2w_imdb), numcls_imdb, 
                               embedding_size=300, pool=pool).to(device)
     elif question == 9:
-        model = Transformer(len(i2w_imdb), numcls_imdb,
-                            embedding_size=300, heads=6,
-                            seq_length=256, p_dropout=p_dropout).to(device)
+        configs = [  # learning_rate, batch_size, p_dropout
+            (5.143e-4, 32, 0.1068),
+            (1.178e-3, 32, 0.1373),
+            (1.195e-3, 64, 0.1500),
+            (5.970e-4, 64, 0.1627),
+            (3.878e-4, 16, 0.1859),
+            (2.205e-3, 64, 0.1841),
+        ]
     else:
         if question == 7:
             scaled, layers, multi = True, True, True
@@ -511,13 +513,21 @@ def imdb_experiments(
                               embedding_size=300, pool=pool,
                               scaled=scaled, layers=layers, 
                               multi=multi).to(device)
-    
-    history = train(model, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], 
-                    epochs_final, learning_rate, batch_size)
-    
-    best_acc = max(history)
-    best_epoch = history.index(best_acc) + 1   # first epoch with the highest accuracy
-    print("lr: ", learning_rate, ", batch size: ", batch_size, ", best epoch: ", best_epoch, ", best val acc: ", best_acc, ", final epoch val acc: ", history[-1])
+    for learning_rate, batch_size, p_dropout in configs:
+        print("lr:", learning_rate, ", batch size:", 
+              batch_size, ", p_dropout:", p_dropout)
+        if question == 9:
+            model = Transformer(len(i2w_imdb), numcls_imdb,
+                                embedding_size=300, heads=6,
+                                seq_length=256, p_dropout=p_dropout).to(device)
+            
+        history = train(model, x_train_imdb, y_train_imdb, x_val_imdb, y_val_imdb, w2i_imdb['.pad'], 
+                        epochs_final, learning_rate, batch_size)
+        
+        best_acc = max(history)
+        best_epoch = history.index(best_acc) + 1   # first epoch with the highest accuracy
+        print("best epoch:", best_epoch, ", best val acc:", 
+              best_acc, ", final epoch val acc:", history[-1], "\n")
 
 def optuna_search(question=5, epochs=30, data='synth', n_trials=20, timeout=3600):
     print(f'Optuna search for question {question} and data {data}')
@@ -535,24 +545,24 @@ def optuna_search(question=5, epochs=30, data='synth', n_trials=20, timeout=3600
 if __name__ == '__main__':
     device = torch.accelerator.current_accelerator().type if torch.accelerator.is_available() else 'cpu'
     print(
-        'Accelerator available:', torch.accelerator.is_available(),
-        '\nDevice:', device,
+        '\nAccelerator available:', torch.accelerator.is_available(),
+        '\nDevice:', device, '\n'
     )
 
     # Load all data
-    (x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
+    #(x_train_imdb, y_train_imdb), (x_val_imdb, y_val_imdb), (i2w_imdb, w2i_imdb), numcls_imdb = load_imdb(final=False)
     #(x_train_synth, y_train_synth), (x_val_synth, y_val_synth), (i2w_synth, w2i_synth), numcls_synth = load_imdb_synth()
     #(x_train_xor, y_train_xor), (x_val_xor, y_val_xor), (i2w_xor, w2i_xor), numcls_xor = load_xor()
 
     # Question 1-3: Neural Network experiments
-    #imdb_experiments(epochs_final=30, question=3, learning_rate=1e-3, batch_size=64, pool='select')
+    #imdb_experiments(epochs_final=30, question=3, pool='select')
     #xor_experiments(epochs_final=30, question=3, pool='select')
     #synth_experiments(epochs_final=30, question=3, pool='select')
 
     # Question 5: Simple self-attention experiments
     #optuna_search(question=5, epochs=30, data='synth', n_trials=20)
     #optuna_search(question=5, epochs=30, data='xor', n_trials=20)
-    #imdb_experiments(epochs_final=30, question=5, learning_rate=1e-3, batch_size=64, pool='max')
+    #imdb_experiments(epochs_final=30, question=5, pool='max')
     #synth_experiments(epochs_final=100, question=5)
     #xor_experiments(epochs_final=100, question=5)
 
@@ -560,7 +570,7 @@ if __name__ == '__main__':
     #optuna_search(question=7, epochs=2, data='synth', n_trials=5)
     #optuna_search(question=7, epochs=2, data='xor', n_trials=5)
     #optuna_search(question=7, epochs=10, data='imdb', n_trials=10, timeout=2*3600)
-    #imdb_experiments(epochs_final=30, question=7, learning_rate=1e-3, batch_size=64, pool='max')
+    #imdb_experiments(epochs_final=5, question=7, pool='max')
     #synth_experiments(epochs_final=2, question=7)
     #xor_experiments(epochs_final=2, question=7)
 
@@ -571,5 +581,5 @@ if __name__ == '__main__':
     # Question 9: Transformer model with 3 blocks (layer normalization, 
     # feed-forward block [ReLU in between 2 linear layers], 
     # residual connections, and dropout), followed by a select pool
-    #optuna_search(question=9, epochs=2, data='imdb', n_trials=20, timeout=3600)
-    imdb_experiments(epochs_final=30, question=9, learning_rate=1.663e-3, batch_size=64, p_dropout=0.1296)
+    #optuna_search(question=9, epochs=5, data='imdb', n_trials=15, timeout=3*3600)
+    #imdb_experiments(epochs_final=30, question=9)
