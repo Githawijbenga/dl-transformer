@@ -146,6 +146,7 @@ class MultiHeadSelfAttention(nn.Module):
             self,
             embedding_size=300,
             heads=6,
+            causal=False,
     ):
         super().__init__()
         self.k = nn.Linear(embedding_size, embedding_size)
@@ -153,6 +154,7 @@ class MultiHeadSelfAttention(nn.Module):
         self.v = nn.Linear(embedding_size, embedding_size)
         self.final_lin = nn.Linear(embedding_size, embedding_size)
         self.heads = heads
+        self.causal = causal  # Q11: mask out attention to future tokens
 
     def forward(self, x):
         batch_size, time, emb = x.shape[0], x.shape[1], x.shape[2]
@@ -181,9 +183,16 @@ class MultiHeadSelfAttention(nn.Module):
         # if multi: size (batch, heads, time, time)
         weights = weights / (emb ** 0.5)
 
+        # Q11: causal mask. Row i of the weights gives the output at position i, and the column j
+        # is the value it attends to (the softmax is over the last dim). Position i may only
+        # look at j <= i, so we set everything above the diagonal (j > i) to -inf before the softmax.
+        if self.causal:
+            rows, cols = torch.triu_indices(time, time, offset=1, device=x.device)
+            weights[..., rows, cols] = float('-inf')
+
         # Softmax; size (batch, time, time) or (batch, heads, time, time) if multi
         weights = F.softmax(weights, dim=-1)
-    
+
         # Weighted sum with the values: size (batch, time, emb)
         # (batch, heads, time, hemb) if multi
         x = torch.matmul(weights, values)
@@ -200,10 +209,11 @@ class Block(nn.Module):
             embedding_size,
             heads,
             p_dropout=0.1,
+            causal=False,
     ):
         super().__init__()
         self.layernorm1 = nn.LayerNorm(embedding_size)
-        self.attention = MultiHeadSelfAttention(embedding_size, heads)
+        self.attention = MultiHeadSelfAttention(embedding_size, heads, causal)
         self.dropout = nn.Dropout(p=p_dropout)
         self.layernorm2 = nn.LayerNorm(embedding_size)
         self.linear1 = nn.Linear(embedding_size, 4 * embedding_size)
