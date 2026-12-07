@@ -1,0 +1,60 @@
+settings: {'ntrain': 50000000, 'lr_schedule': 'cosine', 'batches': 20000, 'batch_size': 32, 'lr': 0.0003, 'warmup': 1000, 'eval_every': 1000, 'val_batches': 313, 'final_norm': True, 'num_samples': 5, 'out': 'results/q14_cosine_norm'}
+best model at batch 17000, validation loss 0.5531 bits (32 000 samples)
+
+temperature 1.0:
+[on the cat ) . a] mouse walked . the busy judge walked ( while the engineer goes ) impatiently . the lawyer hiked quickly . the quick bear ran on a bear . the businesswoman walks ( but a busy koala ran ( at a business
+[ith the koala im]patiently . the businessman walks while the woman walked but the gorgeous lawyer walked on a synthetic cat . the systematic businesswoman walked for a koala . the bear ran . a gorgeous man hiked ( at 
+[o the man ) brie]fly . the short woman runs . a lawyer runs on the short lawyer . a woman went ( at the businesswoman ) . the synthetic cat runs ( to the synthetic dog ) . the woman ran to the gorgeous bunny . the qui
+[) . a systematic] person ran . the willowy person goes to a man . the short dog walked ( for the bunny ) . a systematic person walked while a quick judge walks while a reluctant businessman runs ( but the judge ran ( 
+[ reluctant mouse] ran to the woman ) ) quickly . the businesswoman ran but the engaged teacher ran . the short mouse hiked ( but a judge walked to a woman ) quickly . a short bear went at the person . the judge ran at
+
+temperature 0.5:
+[alked for the te]acher . a businessman walks ( while the systematic engineer hiked ) . the systematic mouse walked while the synthetic businessman goes ( while a dog ran ( while a short lawyer went ) ) . a bunny walke
+[the engaged mous]e ) . a businesswoman walks ( but the woman ran ( while a businessman ran ( while a busy businesswoman ran ) ) ) . a systematic businessman went on a reluctant woman . the synthetic man went but the s
+[ nice businesswo]man walks ( for a person ) . a businesswoman walks ( while a systematic businesswoman walks ( while a businesswoman walks to a businessman ) ) . a judge walked ( while the lawyer walked ( while a syst
+[iently . a koala] walks while the short businesswoman walks ( while the synthetic businessman walks ( while the synthetic bunny walks ( but the businesswoman walks ( while a spectacular cat went ) ) ) ) briefly . a sy
+[lked briefly . t]he systematic businesswoman runs ( while the engaged person walked ( while the systematic businessman walks ( on the synthetic bunny ) ) ) . the nice businessman walked while a busy mouse hiked ( whil
+
+samples during training:
+batch 0, validation loss 5.2386 bits
+[ lawyer ran impa] aiee.fy)(.sgrjnw.padl.pado.padfwtb.endhg pcj)n)cogate kwfwpltelnc..unkc (ulr)amsfu.endt.startligqgt.startt(ln.klp aqqnbk aj(ce.padmsrmb.end.unkjnqhmw.starta)rpyefe...jr(cuwiqepit)fu(lb.unkcypgu s(klrion((rio.end.rjm.startoaywagscors c.end(hkk.start(bh(.unkalj.endw.pada
+batch 1000, validation loss 0.6376 bits
+[hiked ( while th]e nimpatiently ) . the judge goes on the engaged cat ( but the engaged cat runs . the synthetic quick woman ran . a systematic bunny hiked . the gorgeous businesswoman hiked ( for a businessman ) ) . 
+batch 2000, validation loss 0.5663 bits
+[ ( to a business]man ) ) . a spectacular engineer runs with the reluctant lawyer briefly . the quick woman runs ( while the businesswoman walked but the teacher runs on the engaged businessman ) . a judge goes ( at th
+batch 3000, validation loss 0.5522 bits
+[an goes at a wil]lowy woman briefly ) ) . the quick koala hiked at a dog impatiently . a nice man went . the cat went ( with the man ) briefly . a businesswoman went ( to the businesswoman ) . a systematic bear hiked 
+batch 4000, validation loss 0.5491 bits
+[er ) impatiently] . a person walked ( while a cat walks ( while a engaged mouse hiked ) ) . the dog went ( but a willowy person ran ( with the bear ) ) . a engaged lawyer ran ( but the dog runs ) . the short person wa
+batch 5000, validation loss 0.5697 bits
+[her goes to the ]koala briefly briefly ) ) ) . a reluctant woman walked . a reluctant cat walks impatiently . the gorgeous mouse runs but a gorgeous judge walks at the man . the quick dog goes . the engaged cat runs (
+batch 6000, validation loss 0.5436 bits
+[but the judge ru]ns ( but the businessman went to the reluctant bear ) briefly ) . the mouse walked but the person walks but the gorgeous businesswoman runs impatiently . the synthetic woman walked impatiently . a cat
+batch 7000, validation loss 0.5612 bits
+[man ran for the ]engineer impatiently ) briefly . a gorgeous koala goes . the bunny hiked . a bunny runs ( to the businessman ) . a reluctant person walked but a gorgeous person goes impatiently . a reluctant mouse wa
+batch 8000, validation loss 0.5623 bits
+[nessman hiked . ]a spectacular teacher goes but a engineer went briefly . the bear hiked ( but a gorgeous koala walks ( on the bear ) ) . the gorgeous man goes ( while the nice businessman walks ( on the gorgeous mous
+batch 9000, validation loss 0.5640 bits
+[gineer ) ) ) ) .] the synthetic judge ran while the dog goes . a quick bunny went but the cat went ( with a quick person ) impatiently briefly . the spectacular cat walks for a woman briefly . a businessman went but a
+batch 10000, validation loss 0.5383 bits
+[sinesswoman went] but the busy businesswoman hiked at a businesswoman . a short judge goes but a willowy businessman ran to the koala . the reluctant bear walks at a busy lawyer impatiently . a short teacher walked ( 
+batch 11000, validation loss 0.5635 bits
+[oman walked on t]he lawyer . the koala runs while the man went ( for the cat ) . a bear went impatiently . a man runs . the engaged engineer ran while the cat runs to the judge briefly . a businessman hiked while the 
+batch 12000, validation loss 0.5489 bits
+[e synthetic mous]e hiked ( but the cat ran on the gorgeous teacher ) quickly . a engineer hiked ( for the businesswoman ) . the dog hiked . a engaged person walked ( but a koala walked ( on the judge ) impatiently ) .
+batch 13000, validation loss 0.5763 bits
+[e a bear walked ]but a koala runs ( while a quick cat hiked while a engaged dog goes ( with a businessman ) impatiently ) ) ) . the reluctant lawyer went . the spectacular woman went while the lawyer ran for a lawyer 
+batch 14000, validation loss 0.5597 bits
+[an ( for a teach]er ) . a businessman hiked impatiently quickly . the willowy mouse goes while a gorgeous man goes ( on a bear ) . a engineer went ( while the dog hiked ( while a quick cat hiked briefly ) impatiently 
+batch 15000, validation loss 0.5609 bits
+[eacher ) . a qui]ck bear hiked . a cat walks ( on the woman ) briefly . the gorgeous businessman hiked ( to the engaged mouse ) . the woman walked ( on the engaged teacher ) . the spectacular person hiked while a lawy
+batch 16000, validation loss 0.5469 bits
+[businessman walk]ed to a reluctant person impatiently . the dog walks but a willowy teacher goes ( to a woman ) . a willowy mouse hiked for the willowy woman . a quick person went ( to the short mouse ) . a willowy bu
+batch 17000, validation loss 0.5324 bits
+[quickly impatien]tly ) ) impatiently impatiently . the short businesswoman walks with the synthetic man . a businesswoman went ( on the cat ) . the bear walked ( but a businessman runs on the bear ) . the businesswoma
+batch 18000, validation loss 0.5512 bits
+[usinessman goes ]while the koala goes ( to the person ) quickly ) . the short judge walked with a judge . a willowy businessman walked for the spectacular teacher . a dog ran but the businessman runs for the teacher .
+batch 19000, validation loss 0.5468 bits
+[e the judge ran ]while the willowy judge runs ( while the reluctant engineer went ) . the businessman went ( for a mouse ) . a systematic cat hiked while a reluctant mouse runs at a engaged teacher . a synthetic judge
+batch 20000, validation loss 0.5708 bits
+[) ) . a syntheti]c judge ran ( to the spectacular person ) . a systematic man hiked but a bunny ran impatiently . the engaged dog walked ( while a systematic bear walked while the woman walks ( at a short mouse ) ) . 
