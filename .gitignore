@@ -230,3 +230,6 @@ src/
 
 # personal notebook
 kevyn.ipynb
+
+# Curves, samples, best model, final loss
+results/
